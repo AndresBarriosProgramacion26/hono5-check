@@ -1,0 +1,44 @@
+name: hono5-check
+description: Annotate the dependencies and lines that break with Hono 5
+branding:
+  icon: alert-triangle
+  color: orange
+inputs:
+  root:
+    description: Project root with package.json (run your install step first)
+    default: .
+  paths:
+    description: Space-separated source paths to scan, relative to root
+    default: .
+  ignore:
+    description: Space-separated package names or rules to skip
+    default: ""
+  strict:
+    description: "true to fail on warnings too"
+    default: "false"
+  summary:
+    description: "true to write a Markdown table to the job summary"
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        H_ROOT: ${{ inputs.root }}
+        H_PATHS: ${{ inputs.paths }}
+        H_IGNORE: ${{ inputs.ignore }}
+        H_STRICT: ${{ inputs.strict }}
+        H_SUMMARY: ${{ inputs.summary }}
+      run: |
+        args=(--root "$H_ROOT")
+        read -ra paths <<< "$H_PATHS"
+        read -ra ignore <<< "$H_IGNORE"
+        for x in "${ignore[@]}"; do args+=(--ignore "$x"); done
+        [ "$H_STRICT" = "true" ] && args+=(--strict)
+        set +e
+        node "$GITHUB_ACTION_PATH/bin/hono5-check.js" "${paths[@]}" "${args[@]}" --format github
+        code=$?
+        if [ "$H_SUMMARY" = "true" ] && [ -n "$GITHUB_STEP_SUMMARY" ]; then
+          node "$GITHUB_ACTION_PATH/bin/hono5-check.js" "${paths[@]}" "${args[@]}" --format markdown >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit $code

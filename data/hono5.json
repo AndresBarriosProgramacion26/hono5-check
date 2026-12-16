@@ -1,0 +1,27 @@
+{
+  "guide": "https://github.com/honojs/hono/blob/main/docs/MIGRATION.md#v413x-to-v500",
+  "checkedAgainst": { "v4": "4.13.27", "v5": "5.0.3" },
+  "v5": "5.0.3",
+  "minNode": "22.12.0",
+  "adapters": {
+    "aws-lambda": { "package": "@hono/aws-lambda" },
+    "bun": { "package": "@hono/bun" },
+    "cloudflare-workers": { "package": "@hono/cloudflare-workers" },
+    "cloudflare-pages": { "package": null },
+    "deno": { "package": "@hono/deno" },
+    "lambda-edge": { "package": "@hono/lambda-edge" },
+    "netlify": { "package": "@hono/netlify" },
+    "service-worker": { "package": "@hono/service-worker" },
+    "vercel": { "package": "@hono/vercel" }
+  },
+  "adaptersAcceptV4From": "4.13.9",
+  "removedExports": {
+    "hono/utils/color": { "getColorEnabledAsync": "Use getColorEnabled(c.env)." },
+    "hono/utils/url": {
+      "checkOptionalParameter": "It was an internal router helper; there is no replacement.",
+      "getQueryStrings": "Use the URL API."
+    },
+    "hono/utils/http-status": { "UnOfficalStatusCode": "Use UnofficialStatusCode." },
+    "hono/ssg": { "SSG_DISABLED_RESPONSE": "Use X_HONO_DISABLE_SSG_HEADER_KEY." }
+  }
+}
