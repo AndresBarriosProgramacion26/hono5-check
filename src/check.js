@@ -6,6 +6,7 @@ const path = require('path')
 const { satisfies } = require('./semver')
 const { scanText, DATA } = require('./rules')
 const { lex, imports } = require('./lex')
+const { indexUrl } = require('./anchor')
 
 const readJSON = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return null } }
 const readText = (f) => { try { return fs.readFileSync(f, 'utf8') } catch { return null } }
@@ -172,6 +173,7 @@ function checkDeps (root) {
         message: `${id} accepts Hono 5 ("${range}"), but part of it uses something v5 removed or changed. It ${describe([...hard, ...soft])}.` })
     }
   }
+  for (const f of findings) f.message += ` Index: ${indexUrl(f.package)}`
   return { findings, packages: tree.size, checked, hono: rootHono ? rootHono.version : null }
 }
 
@@ -241,4 +243,4 @@ function run (root, opts = {}) {
   return { findings, hono: deps.hono, packages: deps.packages, checked: deps.checked, files: src.files, missing: src.missing }
 }
 
-module.exports = { run, checkDeps, checkConfig, scanPackage, scanSource, installed, allows }
+module.exports = { LABEL, run, checkDeps, checkConfig, scanPackage, scanSource, installed, allows }

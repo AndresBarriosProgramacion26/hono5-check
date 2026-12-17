@@ -1,0 +1,48 @@
+name: pages
+# Builds the index page (index.html, feed.xml, index.json) on every push to main,
+# and after the weekly rebuild (its commit uses GITHUB_TOKEN, which does not trigger push workflows).
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [weekly index]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node index/site.js data site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - id: d
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      # Pages sometimes fails with "Fetching artifact metadata failed"; retry once.
+      - name: Wait before retrying the deploy
+        if: steps.d.outcome == 'failure'
+        run: sleep 60
+      - id: d_retry
+        if: steps.d.outcome == 'failure'
+        uses: actions/deploy-pages@v4

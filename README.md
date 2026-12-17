@@ -68,7 +68,9 @@ Inputs: `root`, `paths`, `ignore`, `strict` and `summary`.
 
 ## The index
 
-`data/index.json` has the verdict of every package on npm that asks for `hono` (about 2,280), rebuilt every Wednesday. On 2026-12-17 with Hono 5.0.3:
+**[Browse it on the web](https://jesusborobia3.github.io/hono5-check/)**: filter by verdict, link to any package (`#hono-openapi`) or follow the [RSS of changes](https://jesusborobia3.github.io/hono5-check/feed.xml). The CLI links each package to its row.
+
+[`data/index.json`](data/index.json) has the verdict of every package on npm that asks for `hono` (about 2,280), rebuilt every Wednesday. On 2026-12-17 with Hono 5.0.3:
 
 | With Hono 5 | Packages |
 |---|---|
