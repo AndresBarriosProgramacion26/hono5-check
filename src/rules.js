@@ -84,12 +84,28 @@ function scanText (text, file, opts = {}) {
     const end = m.index + m[0].length
     if (/\breturn\s+$/.test(code.slice(Math.max(0, m.index - 20), m.index)) || /^\s*;?\s*return\b/.test(code.slice(end, end + 40))) return
     const fn = enclosingFunction(code, m.index)
-    if (fn !== -1) nexts.push({ end, fn })
+    if (fn !== -1) nexts.push({ end, fn, until: reachEnd(code, end, fn) })
   })
-  const afterNext = (pos) => {
-    if (!nexts.some((n) => n.end <= pos)) return false
+  const directlyAfter = (pos) => {
+    if (!nexts.some((n) => n.end <= pos && pos < n.until)) return false
     const fn = enclosingFunction(code, pos)
-    return nexts.some((n) => n.end <= pos && n.fn === fn)
+    return nexts.some((n) => n.end <= pos && pos < n.until && n.fn === fn)
+  }
+  // Also a helper declared inside the middleware and called after next(): const done = () => { routePath(c) }
+  const afterNext = (pos) => {
+    if (!nexts.length) return false
+    if (directlyAfter(pos)) return true
+    const fn = enclosingFunction(code, pos)
+    if (fn === -1) return false
+    const head = code.slice(Math.max(0, fn - 400), fn)
+    const name = /(?:\b(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?\([^;{}]*\)\s*=>\s*|\bfunction\s+([\w$]+)\s*\([^;{}]*\)\s*)$/.exec(head)
+    const outer = name ? enclosingFunction(code, fn - name[0].length) : -1
+    if (outer === -1) return false
+    const close = blockEnd(code, outer)
+    for (const m of code.slice(outer, close).matchAll(new RegExp(`(?<![\\w$.])${esc(name[1] || name[2])}\\s*\\(`, 'g'))) {
+      if (directlyAfter(outer + m.index)) return true
+    }
+    return false
   }
   each(/(?<![\w$])(?:req|request)\s*\??\.\s*(routePath|matchedRoutes)\b/g, (m) => {
     if (!/\breq\b/.test(m[0]) && !/[\w$]\.$/.test(code.slice(Math.max(0, m.index - 2), m.index))) return
@@ -103,8 +119,18 @@ function scanText (text, file, opts = {}) {
         if (afterNext(m.index)) add('warning', 'route-after-next', m.index, 'After await next(), routePath(c) returns the path of this middleware in Hono 5 (e.g. "/*"), not the one of the handler. Use routePath(c, -1) for the last matched route.')
       })
     }
+    // .use('/projects/:id/*', async (c, next) => { await next(); c.req.param('id') }) keeps working
+    const ownParam = (m) => {
+      const key = strings.find((x) => x.start >= m.index + m[0].length)
+      if (!key || code.slice(m.index + m[0].length, key.start).trim()) return false
+      const fn = enclosingFunction(code, m.index)
+      const route = strings.filter((x) => x.end <= fn).pop()
+      return !!route && /^\s*,[^;{}]*$/.test(code.slice(route.end, fn)) &&
+        /\.\s*(?:use|get|post|put|patch|delete|all)\s*\(\s*$/.test(code.slice(Math.max(0, route.start - 40), route.start)) &&
+        new RegExp(`:${esc(key.value)}(?![\\w-])`).test(route.value)
+    }
     each(/(?<![\w$])(?:c|ctx|context)\s*\.\s*req\s*\.\s*param\s*\(/g, (m) => {
-      if (afterNext(m.index)) add('warning', 'route-after-next', m.index, 'After await next(), c.req.param() only has the parameters of this middleware\'s own path in Hono 5; those of the handler are missing.')
+      if (afterNext(m.index) && !ownParam(m)) add('warning', 'route-after-next', m.index, 'After await next(), c.req.param() only has the parameters of this middleware\'s own path in Hono 5; those of the handler are missing.')
     })
   }
 
@@ -132,7 +158,13 @@ function scanText (text, file, opts = {}) {
       `${names.join(', ')}: Hono 5 signs the cookie name too, so cookies issued by v4 fail verification (getSignedCookie returns false). Users with one are signed out once.`)
   }
 
-  each(/(?<![\w$])(?:c|ctx|context)\s*\.\s*json\s*\(\s*(?:undefined\s*[,)]|\))/g, (m) => {
+  each(/(?<![\w$])(c|ctx|context)\s*\.\s*json\s*\(\s*(?:undefined\s*[,)]|\))/g, (m) => {
+    // const c = await fetch(url); await c.json() reads a Response. The one of a Hono context is not a promise.
+    if (!m[0].includes('undefined')) {
+      if (/\bawait\s*\(*\s*$/.test(code.slice(Math.max(0, m.index - 20), m.index)) || /^\s*\.\s*(?:then|catch|finally)\b/.test(code.slice(m.index + m[0].length, m.index + m[0].length + 40))) return
+      const fn = enclosingFunction(code, m.index)
+      if (new RegExp(`(?:\\b(?:const|let|var)\\s+|[;,{]\\s*)${m[1]}\\s*=(?![=>])`).test(code.slice(Math.max(0, fn), m.index))) return
+    }
     add('error', 'json-undefined', m.index, 'c.json(undefined) throws a TypeError in Hono 5 (it sent an empty body before). Use c.body(null) or pass null.')
   })
 
@@ -165,6 +197,34 @@ function enclosingFunction (code, pos) {
     }
   }
   return -1
+}
+
+// Position of the `}` that closes the `{` at `open`.
+function blockEnd (code, open) {
+  let depth = 0
+  for (let i = open; i < code.length; i++) {
+    if (code[i] === '{') depth++
+    else if (code[i] === '}' && --depth === 0) return i
+  }
+  return code.length
+}
+
+// Where the code that can run after `pos` stops: the end of the first block around it, inside
+// the function at `fn`, that finishes with a return or a throw. if (x) { await next(); return }
+function reachEnd (code, pos, fn) {
+  let depth = 0
+  let tail = '' // what follows pos in the current block, without nested blocks
+  for (let i = pos; i < code.length; i++) {
+    const ch = code[i]
+    if (ch === '{') { depth++; continue }
+    if (ch !== '}') { if (!depth) tail += ch; continue }
+    if (depth) { depth--; if (!depth) tail += ';'; continue }
+    const handled = /^\s*(?:catch|finally)\b/.test(code.slice(i + 1, i + 40))
+    if (!handled && /(?:^|[;\s])(?:return|throw)\b[^;]*;?\s*$/.test(tail) && !/\b(?:if|else|for|while)\b[^;]*\b(?:return|throw)\b[^;]*;?\s*$/.test(tail)) return i
+    tail = ''
+    if (enclosingFunction(code, i) !== fn || i >= blockEnd(code, fn)) return i
+  }
+  return code.length
 }
 
 function balanced (code, open) {

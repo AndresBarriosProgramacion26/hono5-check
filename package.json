@@ -4,7 +4,7 @@
   "description": "Find what breaks when you upgrade from Hono 4 to 5: dependencies that import removed entries or exclude v5, and the lines of your code that fail or change silently.",
   "bin": { "hono5-check": "bin/hono5-check.js" },
   "files": ["bin", "src", "data/hono5.json"],
-  "scripts": { "test": "node --test test/rules.test.js test/check.test.js test/behaviour.test.js" },
+  "scripts": { "test": "node --test test/rules.test.js test/check.test.js test/behaviour.test.js test/index.test.js" },
   "keywords": ["hono", "hono5", "migration", "upgrade", "codemod", "lint"],
   "engines": { "node": ">=18" },
   "license": "MIT"

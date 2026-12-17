@@ -1,0 +1,78 @@
+name: weekly index
+# Rebuilds data/index.json from npm, records verdict changes and watches the migration guide.
+
+on:
+  schedule:
+    - cron: '23 6 * * 3'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['index/build.js', '.github/workflows/weekly.yml']
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: weekly
+  cancel-in-progress: false
+
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rebuild the index from npm
+        run: |
+          cp data/index.json "$RUNNER_TEMP/old.json"
+          node index/build.js
+          node index/events.js "$RUNNER_TEMP/old.json" data/index.json
+      - name: Tests (shape of the new index)
+        run: npm test
+      - name: Commit data
+        run: |
+          git config user.name "hono5-check bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || git commit -m "data: weekly index $(date -u +%F)"
+          # Other pushes may land while this job runs: rebase (the fresh data wins) and retry.
+          ok=0
+          for n in 1 2 3; do
+            if git pull --rebase -X theirs -q origin main && git push; then ok=1; break; fi
+            git rebase --abort 2>/dev/null || true
+            sleep $((n * 15))
+          done
+          [ "$ok" = 1 ]
+
+  guide:
+    # Opens an issue when the official migration guide changes (once per new hash).
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare the guide with data/guide.json
+        id: g
+        run: |
+          out=$(node index/guide-watch.js --body "$RUNNER_TEMP/body.md")
+          echo "$out"
+          echo "changed=$(jq -r .changed <<< "$out")" >> "$GITHUB_OUTPUT"
+          echo "id=$(jq -r '.id // ""' <<< "$out")" >> "$GITHUB_OUTPUT"
+      - name: Open an issue (unless one is open for this hash)
+        if: steps.g.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.g.outputs.id }}
+        run: |
+          title="Migration guide changed (${ID})"
+          if gh issue list --state open --search "in:title \"${title}\"" --json title --jq '.[].title' | grep -qF "$title"; then
+            echo "already open"; exit 0
+          fi
+          gh issue create --title "$title" --body-file "$RUNNER_TEMP/body.md"

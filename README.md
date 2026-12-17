@@ -66,6 +66,20 @@ Exit code 1 if there are errors (with `--strict`, warnings too). To skip a line,
 
 Inputs: `root`, `paths`, `ignore`, `strict` and `summary`.
 
+## The index
+
+`data/index.json` has the verdict of every package on npm that asks for `hono` (about 2,280), rebuilt every Wednesday. On 2026-12-17 with Hono 5.0.3:
+
+| With Hono 5 | Packages |
+|---|---|
+| Accepts v5 and no rule fires | 606 |
+| Keeps its own copy of v4, so nothing breaks | 856 |
+| Excluded only by its peer range | 765 |
+| Excluded, and its code has a problem too | 31 |
+| Accepts v5, but some part fails or changes | 19 |
+| Accepts v5 and fails when loaded | 1 |
+| Range `latest`, not classified | 4 |
+
 ## How the rules were checked
 
 Against the published `hono@4.13.27` and `hono@5.0.3`. `test/behaviour.test.js` runs both and compares them; point it to your copies with `HONO4=… HONO5=… npm test` on Node 22.12 or later.

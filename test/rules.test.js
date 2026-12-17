@@ -74,6 +74,13 @@ test('signed cookies, json(undefined) and routes', () => {
   assert.deepStrictEqual(rules(app + "const glob = '/src/*.ts'\nfiles.push('/x/a*b')"), [])
 })
 
+test('json() of a fetch response is not c.json()', () => {
+  assert.deepStrictEqual(rules(app + "const c = await fetch(u)\nconst d = await c.json()"), [])
+  assert.deepStrictEqual(rules(app + "const f = async () => { const c = await fetch(u); return c.json() }"), [])
+  assert.deepStrictEqual(rules(app + "const f = (c) => c.json().then(g)"), [])
+  assert.deepStrictEqual(rules(app + "app.get('/', async (c) => { const a = await c.req.json(); return c.json() })"), ['3:error:json-undefined'])
+})
+
 test('disable comments', () => {
   assert.deepStrictEqual(rules("import 'hono/bun' // hono5-check-disable-line\n// hono5-check-disable-next-line\nimport 'hono/deno'"), [])
 })
@@ -96,4 +103,26 @@ test('await next() in another function or before an early return does not count'
   assert.deepStrictEqual(rules(pre + 'const gate = async (c, next) => {\n await next()\n}\napp.get("/:id", async (c) => { if (a) { return f(c.req.param("id")) } })'), [])
   assert.deepStrictEqual(rules(pre + 'const gate = async (c, next) => {\n if (skip) { await next(); return }\n f(c.req.param("id"))\n}'), [])
   assert.deepStrictEqual(rules(pre + 'async function log (c, next) {\n await next()\n if (c.res.ok) { f(c.req.param("id")) }\n}'), ['4:warning:route-after-next'])
+})
+
+test('a branch that ends in return does not reach the code below it', () => {
+  const pre = "import { routePath } from 'hono/route'\n"
+  const mw = (body) => rules(pre + `const mw = async (c, next) => {\n${body}\n}`)
+  assert.deepStrictEqual(mw('if (!t) { try { await next(); end() } catch (e) { throw e }\n return }\n f(routePath(c))'), [])
+  assert.deepStrictEqual(mw('if (a) { await next(); if (b) return }\n f(routePath(c))'), ['4:warning:route-after-next'])
+  assert.deepStrictEqual(mw('try { await next(); done(); return } finally {\n f(routePath(c)) }'), ['4:warning:route-after-next'])
+})
+
+test('a helper called after next() counts, one called before does not', () => {
+  const pre = "import { routePath } from 'hono/route'\n"
+  const mw = (call) => rules(pre + `const mw = async (c, next) => {\n const end = (e) => { try { a() } finally { f(routePath(c)) } }\n ${call}\n}`)
+  assert.deepStrictEqual(mw('await next(); end()'), ['3:warning:route-after-next'])
+  assert.deepStrictEqual(mw('end(); await next()'), [])
+})
+
+test("the middleware's own parameter is still there after next()", () => {
+  const mw = (p) => rules(`import { Hono } from 'hono'\napi.use('${p}', async (c, next) => {\n await next()\n f(c.req.param('id'))\n})`)
+  assert.deepStrictEqual(mw('/projects/:id/*'), [])
+  assert.deepStrictEqual(mw('/projects/:idx/*'), ['4:warning:route-after-next'])
+  assert.deepStrictEqual(mw('*'), ['4:warning:route-after-next'])
 })
